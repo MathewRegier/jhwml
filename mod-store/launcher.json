@@ -1,8 +1,8 @@
 {
   "id": "jhwml-mod-launcher",
   "name": "JHWML - Mod Launcher",
-  "version": "0.2.7",
-  "file": "https://github.com/MathewRegier/jhwml/releases/download/v0.2.7/JHWML-Mod-Launcher-0.2.7.zip",
-  "sha256": "3c819ca7ed21cd1016069df7a73f7bfa8bd1e7d3b8038f5a64d7a7cc1e1d0b8a",
-  "notes": "Supports Happy Wheels 1.99.4. After the launcher restarts, press Install, then update the published mods."
+  "version": "0.2.8",
+  "file": "https://github.com/MathewRegier/jhwml/releases/download/v0.2.8/JHWML-Mod-Launcher-0.2.8.zip",
+  "sha256": "17d57f48d0415b23efdaec898aed6c2ac7a13a64a00545f232746a5b7faa3f15",
+  "notes": "Supports Happy Wheels 1.99.4. If a step looks stuck, the bottom line says Frozen and Copy log has the details. After the launcher restarts, press Install."
 }

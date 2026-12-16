@@ -17,6 +17,7 @@ import pathlib
 import subprocess
 import sys
 import threading
+import time
 import traceback
 import webbrowser
 
@@ -35,6 +36,7 @@ else:
     sys.path.insert(0, str(BUNDLE / 'tools'))
 
 from packager import find_happy_wheels, install, looks_like_game, project_root  # noqa: E402
+from launcher_diag import Activity, append_log, diagnostic_report  # noqa: E402
 from launcher_update import apply_and_restart, check_for_update, download_update  # noqa: E402
 from launcher_version import NAME, VERSION  # noqa: E402
 from mod_store import DEFAULT_CATALOG_URL, sync_mods  # noqa: E402
@@ -66,9 +68,7 @@ def log_path() -> pathlib.Path:
 
 def write_log(text: str) -> None:
     try:
-        path = log_path()
-        existing = path.read_text(encoding='utf-8') if path.exists() else ''
-        path.write_text(existing + text + '\n', encoding='utf-8')
+        append_log(log_path(), text)
     except OSError:
         pass  # logging must never take the window down
 
@@ -111,11 +111,17 @@ class Launcher(tk.Tk):
         self.step_labels: list[tk.Label] = []
         self._update_info: dict | None = None
         self._update_path: pathlib.Path | None = None
+        self._activity = Activity()
+        self._stall_noted = False
+        self._shown_state = ''
+        self._notice_until = 0.0
         self._build()
+        write_log(f'Started {NAME} {VERSION}')
         # Registry + GitHub after the window is actually drawn, so the first
         # paint isn't waiting on Steam or the network.
         self.after(50, self._detect)
         self.after(80, self._check_launcher_update)
+        self.after(400, self._pulse)
 
     def _build(self) -> None:
         root = tk.Frame(self, bg=STEEL)
@@ -166,6 +172,7 @@ class Launcher(tk.Tk):
         stage.grid(row=0, column=1, sticky='nsew')
         stage.grid_rowconfigure(0, weight=1)
         stage.grid_columnconfigure(0, weight=1)
+        self._activity_bar(stage)
 
         # All pages exist from the start; show() just grids the current one.
         self.pages['update'] = self._page_update(stage)
@@ -175,6 +182,31 @@ class Launcher(tk.Tk):
         self.pages['install'] = self._page_install(stage)
         self.pages['done'] = self._page_done(stage)
         self.show('welcome')
+
+    def _activity_bar(self, stage: tk.Widget) -> None:
+        # Sits under every page. The mark spins and the seconds climb while a
+        # step is moving. If both stop, the window itself is stuck.
+        bar = tk.Frame(stage, bg=STEEL)
+        bar.grid(row=1, column=0, sticky='ew', pady=(16, 0))
+        self.activity_var = tk.StringVar(value='Ready.')
+        self.activity_label = tk.Label(
+            bar, textvariable=self.activity_var, fg=MINT, bg=STEEL,
+            font=('Georgia', 11), wraplength=620, justify='left', anchor='w',
+        )
+        self.activity_label.pack(anchor='w', fill='x')
+        buttons = tk.Frame(bar, bg=STEEL)
+        buttons.pack(anchor='w', pady=(8, 0))
+        self._copy_log = tk.Button(
+            buttons, text='Copy log', command=self.copy_log, bg=STEEL, fg='#d7eee6',
+            activebackground='#24312c', activeforeground=INK,
+            font=('Georgia', 10, 'bold'), relief='solid', bd=1, padx=10, pady=6, cursor='hand2',
+        )
+        self._copy_log.pack(side='left')
+        tk.Button(
+            buttons, text='Open log', command=self.open_log, bg=STEEL, fg='#d7eee6',
+            activebackground='#24312c', activeforeground=INK,
+            font=('Georgia', 10, 'bold'), relief='solid', bd=1, padx=10, pady=6, cursor='hand2',
+        ).pack(side='left', padx=(8, 0))
 
     def _heading(self, parent: tk.Widget, title: str, lede: str) -> None:
         tk.Label(parent, text=title, fg=INK, bg=STEEL, font=('Georgia', 28, 'bold'), justify='left', wraplength=620).pack(anchor='w')
@@ -275,7 +307,7 @@ class Launcher(tk.Tk):
 
     def _page_install(self, parent: tk.Widget) -> tk.Frame:
         page = tk.Frame(parent, bg=STEEL)
-        self._heading(page, 'Installing', 'This takes a minute. Do not close the window or open the modded game yet.')
+        self._heading(page, 'Installing', 'The line at the bottom counts seconds while this runs. If it says Frozen, copy the log and send it to Jimbob.')
         card = self._card(page)
         style = ttk.Style()
         style.theme_use('clam')  # default ttk looks like Windows 95; clam lets us color the bar
@@ -290,7 +322,7 @@ class Launcher(tk.Tk):
         self._heading(
             page,
             'Update available.',
-            'A newer launcher is ready. Install it now? The download stays in this window.',
+            'A newer launcher is ready. Install it now? The line at the bottom counts seconds while the download runs.',
         )
         card = self._card(page)
         style = ttk.Style()
@@ -328,14 +360,72 @@ class Launcher(tk.Tk):
         for i, label in enumerate(self.step_labels):
             label.configure(fg=INK if i <= index else MUTED)
 
+    def _touch(self, task: str, message: str) -> None:
+        self._activity.touch(task, message)
+        self._stall_noted = False
+        write_log(f'{task}: {message}')
+
+    def _finish(self, message: str, task: str = '') -> None:
+        # A slow check must not clear a newer step, such as an install the
+        # user already started.
+        if task and self._activity.task != task:
+            write_log(f'{task}: {message}')
+            return
+        self._activity.finish(message)
+        self._stall_noted = False
+        write_log(message)
+
+    def _pulse(self) -> None:
+        try:
+            if time.monotonic() < self._notice_until:
+                return
+            snap = self._activity.snapshot()
+            self.activity_var.set(snap['line'])
+            self.activity_label.configure(fg=CORAL if snap['state'] == 'stalled' else MINT)
+            if snap['state'] != self._shown_state:
+                self._shown_state = snap['state']
+                stalled = snap['state'] == 'stalled'
+                self._copy_log.configure(
+                    bg=CORAL if stalled else STEEL,
+                    fg='#2a1210' if stalled else '#d7eee6',
+                    text='Copy frozen log' if stalled else 'Copy log',
+                )
+            if snap['state'] == 'stalled':
+                if self.step == 'install':
+                    self.install_status.set(snap['line'])
+                elif self.step == 'update':
+                    self.update_status.set(snap['line'])
+                if not self._stall_noted:
+                    write_log('Looks frozen. ' + snap['line'])
+                    self._stall_noted = True
+        finally:
+            self.after(400, self._pulse)
+
+    def copy_log(self) -> None:
+        report = diagnostic_report(VERSION, self.step, self.game_path.get(), log_path(), self._activity.snapshot())
+        self.clipboard_clear()
+        self.clipboard_append(report)
+        self.activity_var.set('Copied. Paste it to Jimbob on Discord.')
+        self._notice_until = time.monotonic() + 4
+
+    def open_log(self) -> None:
+        folder = log_path().parent
+        folder.mkdir(parents=True, exist_ok=True)
+        os.startfile(folder)  # type: ignore[attr-defined]
+
     def _check_launcher_update(self) -> None:
+        self._touch('launcher-update', 'Checking for a launcher update…')
+
         def run():
             try:
                 info = check_for_update(VERSION)
                 if info:
                     self.after(0, lambda: self._offer_self_update(info))
+                else:
+                    self.after(0, lambda: self._finish('Launcher is up to date.', 'launcher-update'))
             except Exception:
                 write_log(traceback.format_exc())
+                self.after(0, lambda: self._finish('Could not check for a launcher update. Copy the log if this keeps happening.', 'launcher-update'))
 
         # daemon so a hung GitHub request doesn't keep the process alive
         threading.Thread(target=run, daemon=True).start()
@@ -351,16 +441,36 @@ class Launcher(tk.Tk):
         self._update_yes.configure(state='normal')
         self._update_no.configure(state='normal')
         self.show('update')
+        self._touch('launcher-update', f'Downloading v{info["version"]}…')
         # Start the zip download while they're still reading the prompt.
         threading.Thread(target=self._prefetch_update, args=(info,), daemon=True).start()
 
     def _prefetch_update(self, info: dict) -> None:
+        version = str(info.get('version') or '')
+
+        def report(message: str) -> None:
+            self.after(0, lambda m=message: self._touch('launcher-update', m))
+
         try:
-            path = download_update(info)
+            path = download_update(info, progress=report)
             self._update_path = path
-            self.after(0, lambda: self.update_bar.configure(value=40) if self.step == 'update' else None)
-        except Exception:
+            self.after(0, lambda: self._download_ready(version))
+        except Exception as error:
             write_log(traceback.format_exc())
+            self.after(0, lambda: self._download_failed(str(error)))
+
+    def _download_ready(self, version: str) -> None:
+        if self.step == 'update':
+            self.update_bar.configure(value=40)
+        if 'Installing' in self._activity.message:
+            return
+        self._finish(f'Downloaded v{version}. Press “Yes, install update” when you are ready.', 'launcher-update')
+
+    def _download_failed(self, error: str) -> None:
+        message = 'Could not download the launcher update: ' + error + ' Copy the log and send it to Jimbob.'
+        self._finish(message, 'launcher-update')
+        if self.step == 'update':
+            self.update_status.set(message)
 
     def _decline_self_update(self) -> None:
         self.show('welcome')
@@ -374,13 +484,17 @@ class Launcher(tk.Tk):
         self._update_no.configure(state='disabled')
         self.update_bar['value'] = 20
         self.update_status.set(f'Downloading v{info["version"]}…')
+        self._touch('launcher-update', f'Downloading v{info["version"]}…')
+
+        def report(message: str) -> None:
+            self.after(0, lambda m=message: self._note_download(m))
 
         def run():
             try:
                 if not getattr(sys, 'frozen', False):
                     # python installer\app.py has no EXE sitting on disk to overwrite.
                     raise RuntimeError('This is a source build, so it cannot replace an EXE.')
-                path = self._update_path or download_update(info)
+                path = self._update_path or download_update(info, progress=report)
                 self.after(0, lambda: self._apply_self_update(path, info))
             except Exception as error:
                 write_log(traceback.format_exc())
@@ -388,9 +502,15 @@ class Launcher(tk.Tk):
 
         threading.Thread(target=run, daemon=True).start()
 
+    def _note_download(self, message: str) -> None:
+        self._touch('launcher-update', message)
+        if self.step == 'update':
+            self.update_status.set(message)
+
     def _apply_self_update(self, path: pathlib.Path, info: dict) -> None:
         self.update_bar['value'] = 90
         self.update_status.set(f'Installing v{info["version"]} and restarting…')
+        self._touch('launcher-update', f'Installing v{info["version"]} and restarting…')
         try:
             self.withdraw()  # hide first; wscript swaps the EXE after we exit
             apply_and_restart(path)
@@ -401,19 +521,34 @@ class Launcher(tk.Tk):
 
     def _self_update_failed(self, error: str) -> None:
         self.update_bar['value'] = 0
-        self.update_status.set('Could not install the update: ' + error + '\nYou can keep using this launcher.')
+        message = 'Could not install the update: ' + error + ' Copy the log and send it to Jimbob. You can keep using this launcher.'
+        self.update_status.set(message)
+        self._finish(message, 'launcher-update')
         self._update_yes.configure(state='normal')
         self._update_no.configure(state='normal')
 
     def _detect(self) -> None:
-        try:
-            found = find_happy_wheels()
+        self._touch('game-folder', 'Looking for your Happy Wheels folder…')
+
+        def run():
+            try:
+                found = find_happy_wheels()
+                self.after(0, lambda: self._detect_done(found, ''))
+            except Exception as error:
+                write_log(traceback.format_exc())
+                self.after(0, lambda: self._detect_done(None, str(error)))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _detect_done(self, found, error: str) -> None:
+        if error:
+            self.game_status.set('Could not scan for Happy Wheels: ' + error)
+            self._finish('Could not scan for Happy Wheels: ' + error, 'game-folder')
+        else:
             self.game_path.set(str(found) if found else '')
             self.game_status.set('Found your Steam Happy Wheels folder.' if found else 'We could not find it automatically.')
-            self.refresh_library()  # catalog fetch doesn't need the game path, but badges do
-        except Exception as error:
-            write_log(traceback.format_exc())
-            self.game_status.set('Could not scan for Happy Wheels: ' + str(error))
+            self._finish('Found your Happy Wheels folder.' if found else 'Happy Wheels was not found automatically.', 'game-folder')
+        self.refresh_library()  # catalog fetch doesn't need the game path, but badges do
 
     def _installed_mods_dir(self) -> pathlib.Path | None:
         path = self.game_path.get()
@@ -423,6 +558,7 @@ class Launcher(tk.Tk):
 
     def refresh_library(self) -> None:
         self.store_status.set('Checking the online mod library…')
+        self._touch('library', 'Checking the online mod library…')
         installed = self._installed_mods_dir()
 
         def run():
@@ -433,24 +569,30 @@ class Launcher(tk.Tk):
                     self.catalog_url,
                     bundled=project_root() / 'mods',
                     installed=installed,
-                    progress=lambda message: self.after(0, lambda m=message: self.store_status.set(m)),
+                    progress=lambda message: self.after(0, lambda m=message: self._library_note(m)),
                 )
                 self.after(0, lambda: self._library_ready(catalog))
             except Exception as error:
                 write_log(traceback.format_exc())
                 self.after(0, lambda: self._library_ready([], str(error)))
 
+    def _library_note(self, message: str) -> None:
+        self.store_status.set(message)
+        self._touch('library', message)
+
         threading.Thread(target=run, daemon=True).start()
 
     def _library_ready(self, catalog: list[dict], error: str = '') -> None:
         if error:
-            self.store_status.set('Could not check the online library: ' + error)
+            message = 'Could not check the online library: ' + error
         elif any(mod.get('status') in ('new', 'update') for mod in catalog):
-            self.store_status.set('Found new or updated mods. They will be copied when you press Install.')
+            message = 'Found new or updated mods. They will be copied when you press Install.'
         elif catalog:
-            self.store_status.set('Mod library is up to date.')
+            message = 'Mod library is up to date.'
         else:
-            self.store_status.set('No mods were found online or in this launcher.')
+            message = 'No mods were found online or in this launcher.'
+        self.store_status.set(message)
+        self._finish(message, 'library')
         self._render_mods(catalog)
 
     def _render_mods(self, catalog: list[dict]) -> None:
@@ -503,6 +645,7 @@ class Launcher(tk.Tk):
         source = self.game_path.get()
         mods = [mod['id'] for mod, chosen in self.mod_vars if chosen.get()]
         self.install_status.set('Starting…')
+        self._touch('install', 'Starting the install…')
         self.bar['value'] = 4
         self.show('install')
 
@@ -525,12 +668,16 @@ class Launcher(tk.Tk):
     def _progress(self, percent: int, message: str) -> None:
         self.bar['value'] = percent
         self.install_status.set(message)
+        self._touch('install', message)
 
     def _install_done(self, ok: bool, error: str, dest: str) -> None:
         if not ok:
-            self.install_status.set(error or 'Install failed.')
+            message = (error or 'Install failed.') + ' Copy the log and send it to Jimbob.'
+            self.install_status.set(message)
+            self._finish(message, 'install')
             return
         self.done_path.set(dest)
+        self._finish('Install finished.', 'install')
         self.show('done')
 
     def play(self) -> None:

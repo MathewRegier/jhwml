@@ -11,6 +11,7 @@ import tempfile
 import urllib.error
 import zipfile
 
+from launcher_diag import format_transfer
 from launcher_version import EXE_NAME, LEGACY_EXE_NAME, NAME, VERSION
 from mod_store import _read_url, _safe_extract, cache_dir, catalog_base, is_newer
 
@@ -72,10 +73,14 @@ def extract_launcher_exe(blob: bytes, dest: pathlib.Path) -> pathlib.Path:
         return target
 
 
-def download_update(info: dict, catalog_url: str | None = None, dest: pathlib.Path | None = None) -> pathlib.Path:
+def download_update(info: dict, catalog_url: str | None = None, dest: pathlib.Path | None = None, progress=None) -> pathlib.Path:
     file_name = info['file']
     url = file_name if file_name.startswith('https://') else catalog_base(launcher_manifest_url()) + file_name.lstrip('/')
-    blob = _read_url(url)
+    if progress:
+        label = f'Downloading v{info.get("version") or ""}'.strip()
+        blob = _read_url(url, progress=lambda got, total: progress(format_transfer(label, got, total)))
+    else:
+        blob = _read_url(url)
     digest = hashlib.sha256(blob).hexdigest()
     if info.get('sha256') and digest != info['sha256']:
         raise ValueError('Downloaded launcher failed the checksum check.')

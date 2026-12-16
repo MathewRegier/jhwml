@@ -32,6 +32,7 @@ FILES = [
     'tools/setup.py',
     'tools/game-manifest.json',
     'tools/mod_store.py',
+    'tools/launcher_diag.py',
     'tools/launcher_update.py',
     'tools/launcher_version.py',
     'tools/publish_launcher.py',
@@ -58,6 +59,7 @@ FILES = [
     'tests/boot-list.test.cjs',
     'tests/asset-map.test.cjs',
     'tests/preload-patch.test.cjs',
+    'tests/launcher_diag_test.py',
     'tests/launcher_update_test.py',
 ]
 

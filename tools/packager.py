@@ -358,11 +358,16 @@ def install(source: pathlib.Path, dest: pathlib.Path | None = None, enabled_ids:
             return False
         return 'hw-mod-boot' in main or 'hw-mod-loader' in main
 
-    if packed.exists() and original.exists() and packed.read_bytes() != original.read_bytes() and not asar_is_patched(packed.read_bytes()):
-        note(3, 'Steam updated Happy Wheels. Replacing the old backup and patching the new files…')
+    if packed.exists() or original.exists():
+        note(5, 'Reading the game archive. This file is large…')
+    packed_bytes = packed.read_bytes() if packed.exists() else b''
+    original_bytes = original.read_bytes() if original.exists() else b''
+    if packed_bytes and original_bytes and packed_bytes != original_bytes and not asar_is_patched(packed_bytes):
+        note(5, 'Steam updated Happy Wheels. Replacing the old backup and patching the new files…')
         shutil.copy2(packed, original)
         shutil.copy2(game / 'Happy Wheels.exe', exe_backup)
 
+    note(6, 'Checking Happy Wheels.exe. This file is large…')
     exe_is_stock = hashlib.sha256((game / 'Happy Wheels.exe').read_bytes()).hexdigest() == manifest.get('Happy Wheels.exe')
     if not exe_backup.exists() and not exe_is_stock:
         raise ValueError('This copy was already changed. In Steam, use Verify integrity of game files, then run the installer again.')
@@ -372,9 +377,11 @@ def install(source: pathlib.Path, dest: pathlib.Path | None = None, enabled_ids:
         return game.joinpath(*pathlib.PurePosixPath(name).parts).read_bytes()
 
     skip = {'Happy Wheels.exe', 'resources/app.asar'} if already else set()
-    for name, expected in manifest.items():
-        if name in skip:
-            continue
+    pending = [name for name in manifest if name not in skip]
+    total = len(pending)
+    for index, name in enumerate(pending, start=1):
+        expected = manifest[name]
+        note(6 + int(10 * index / max(total, 1)), f'Checking Happy Wheels files… {index} of {total} ({name})')
         try:
             actual = hashlib.sha256(read_game(name)).hexdigest()
         except (OSError, KeyError) as error:

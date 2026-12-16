@@ -37,12 +37,23 @@ def is_newer(remote: object, local: object) -> bool:
     return parse_version(remote) > parse_version(local)
 
 
-def _read_url(url: str, timeout: int = 20) -> bytes:
+def _read_url(url: str, timeout: int = 20, progress=None) -> bytes:
     if not url.startswith('https://'):
         raise ValueError('Mod library URLs must use https.')
     request = urllib.request.Request(url, headers={'User-Agent': USER_AGENT})
+    chunks = []
+    got = 0
     with urllib.request.urlopen(request, timeout=timeout) as response:
-        return response.read()
+        total = int(response.headers.get('Content-Length') or 0)
+        while True:
+            block = response.read(65536)
+            if not block:
+                break
+            chunks.append(block)
+            got += len(block)
+            if progress:
+                progress(got, total)
+    return b''.join(chunks)
 
 
 def catalog_base(url: str) -> str:
@@ -115,10 +126,10 @@ def install_zip(blob: bytes, expected: str, dest: pathlib.Path, mod_id: str) -> 
     return dest
 
 
-def download_mod(entry: dict, catalog_url: str = DEFAULT_CATALOG_URL, dest: pathlib.Path | None = None) -> pathlib.Path:
+def download_mod(entry: dict, catalog_url: str = DEFAULT_CATALOG_URL, dest: pathlib.Path | None = None, progress=None) -> pathlib.Path:
     file_name = entry['file']
     url = file_name if file_name.startswith('https://') else catalog_base(catalog_url) + file_name.lstrip('/')
-    blob = _read_url(url)
+    blob = _read_url(url, progress=progress)
     target = dest or (cache_dir() / 'mods' / entry['id'])
     return install_zip(blob, entry.get('sha256', ''), target, entry['id'])
 
@@ -201,9 +212,19 @@ def sync_mods(
         installed_mod = game_mods.get(entry['id'])
         status, badge = _status_against_game(entry, installed_mod)
         if need_download:
-            note(('Downloading ' if current else 'Getting new mod ') + entry['name'] + ' v' + entry['version'] + '…')
+            label = ('Downloading ' if current else 'Getting new mod ') + entry['name'] + ' v' + entry['version']
+            note(label + '…')
+            last_line = {'text': ''}
+
+            def on_bytes(got, total, label=label):
+                got_mb = got / (1024 * 1024)
+                text = f'{label}… {got_mb:.1f} MB of {total / (1024 * 1024):.1f} MB' if total else f'{label}… {got_mb:.1f} MB'
+                if text != last_line['text']:
+                    last_line['text'] = text
+                    note(text)
+
             try:
-                path = download_mod(entry, catalog_url)
+                path = download_mod(entry, catalog_url, progress=on_bytes)
                 from packager import load_mods
                 loaded = next((mod for mod in load_mods(path.parent) if mod['id'] == entry['id']), None)
                 local[entry['id']] = {
