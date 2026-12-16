@@ -1,12 +1,10 @@
-Launcher self-updates for JHWML.
+Public Happy Wheels mod library.
 
-Shipped EXEs read **launcher.json** from:
+The launcher reads catalog.json from:
+https://raw.githubusercontent.com/MathewRegier/happy-wheels-ghost-relay/main/mod-store/catalog.json
+
+Launcher self-updates come from jhwml, not this catalog:
 https://raw.githubusercontent.com/MathewRegier/jhwml/main/mod-store/launcher.json
 
-The zip URL in that file should be a **GitHub Release** on this repo.
-
-How to make a mod (SDK, `mod.json`, `window.HWMod`): https://mathewregier.github.io/jhwml/
-
-To publish a new launcher EXE, bump `tools/launcher_version.py`, build, then run `python tools/publish_launcher.py`. Commit `launcher.json` and create a GitHub Release.
-
-Help: https://discord.gg/XcZePBgDBJ
+To publish a mod update, bump the version in the mod's mod.json, run `python tools/publish_mod_store.py`, then commit and push relay/mod-store.
+To publish a launcher EXE, bump tools/launcher_version.py, build, then run `python tools/publish_launcher.py`.

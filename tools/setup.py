@@ -1,10 +1,4 @@
-"""Command-line installer. Prefer the Mod Launcher EXE for friends.
-
-    python tools\\setup.py "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Happy Wheels"
-
-Same patch as the GUI Install button. No catalog UI — uses whatever is
-already in the cache / bundled mods folder.
-"""
+"""Command-line installer. Prefer the Mod Launcher EXE for friends."""
 import argparse
 import pathlib
 import sys

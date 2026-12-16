@@ -14,7 +14,7 @@ import time
 
 from launcher_version import VERSION
 
-GAME_VERSION = '1.99.3'
+GAME_VERSION = '1.99.4'
 
 
 def strip_inlined_hw_ghost_net(text: str) -> str:

@@ -2,7 +2,7 @@
 
 This page builds a small **ride card** HUD with `window.HWMod`. The finished files live in [`examples/first-hw-mod`](https://github.com/MathewRegier/jhwml/tree/main/examples/first-hw-mod). You can copy that folder, or type it yourself as you read.
 
-You need a legal Steam copy of Happy Wheels **1.99.3** and the JHWML launcher.
+You need a legal Steam copy of Happy Wheels **1.99.4** and the JHWML launcher.
 
 ## What you will make
 
@@ -137,7 +137,7 @@ Rules that keep mods from fighting:
 - No double impulses
 - Prefer reading on `tick`, or one force if you must push
 
-Webpack module numbers stay inside `core/hw-mod-sdk.js`. If you need a new hook, [ask on Discord](https://discord.gg/XcZePBgDBJ) instead of copying IDs from another mod.
+Webpack module numbers stay inside `core/hw-mod-sdk.js`. If you need a new hook, ask on Discord instead of copying IDs from another mod.
 
 ## STEP 9 — Restart the game
 

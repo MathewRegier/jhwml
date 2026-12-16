@@ -1,12 +1,12 @@
 # `window.HWMod`
 
-Stable page API for Steam Happy Wheels **1.99.3**. The SDK is injected before every mod script.
+Stable page API for Steam Happy Wheels **1.99.4**. The SDK is injected before every mod script.
 
 Walkthrough: [Your first mod](first-mod.md). Working files: [`examples/first-hw-mod`](https://github.com/MathewRegier/jhwml/tree/main/examples/first-hw-mod).
 
 ```js
 HWMod.version          // SDK version string, currently '1.0.0'
-HWMod.game             // '1.99.3'
+HWMod.game             // '1.99.4'
 HWMod.mods             // [{id, name, web}, ...] from the loader
 HWMod.on(event, fn)    // boot, session, menu, character, tick, restart, death, finish
 HWMod.off(event, fn)
@@ -57,4 +57,4 @@ One tick bus. Shared Physics (Jimbob's Multiplayer) already owns `run30fps` / `S
 
 ## What stays inside the SDK
 
-Numeric webpack IDs, minified Pixi export names, and the `Tmu*` chunk inject. If you need a new hook, [ask on Discord](https://discord.gg/XcZePBgDBJ) rather than copying IDs from `ghost.js`.
+Numeric webpack IDs, minified Pixi export names, and the `Tmu*` chunk inject. If you need a new hook, ask for it on Discord rather than copying IDs from `ghost.js`.

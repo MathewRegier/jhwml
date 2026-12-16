@@ -1,8 +1,8 @@
 # JHWML
 
-Windows launcher and mod framework for Steam **Happy Wheels 1.99.3**.
+Windows launcher and mod framework for Steam **Happy Wheels 1.99.4**.
 
-Created by Jimbob · [Join Discord](https://discord.gg/XcZePBgDBJ)
+Created by Jimbob · Discord **jimbob1111**
 
 This repository does **not** include Happy Wheels, `Happy Wheels.exe`, or `app.asar`. You need a legal Steam copy of the game.
 
@@ -10,11 +10,13 @@ This repository does **not** include Happy Wheels, `Happy Wheels.exe`, or `app.a
 
 Other developers: start at [Your first mod](docs/first-mod.md), then [Make a mod](docs/make-a-mod.md). The stable in-game API is [`window.HWMod`](docs/api.md).
 
+The live mod catalog and the multiplayer relay stay on [happy-wheels-ghost-relay](https://github.com/MathewRegier/happy-wheels-ghost-relay).
+
 ## Requirements
 
 - Windows
 - [Python 3](https://www.python.org/downloads/) with **Add python.exe to PATH** (to run from source or build the EXE)
-- A legal Steam copy of Happy Wheels 1.99.3
+- A legal Steam copy of Happy Wheels 1.99.4
 - Close Happy Wheels before installing
 
 ## Run from source
@@ -45,7 +47,7 @@ Shipped EXEs check:
 
 `https://raw.githubusercontent.com/MathewRegier/jhwml/main/mod-store/launcher.json`
 
-The zip URL in that file should be a **GitHub Release** on this repo (`jhwml/releases`).
+The zip URL in that file should be a **GitHub Release** on this repo (`jhwml/releases`). The mod catalog stays on [happy-wheels-ghost-relay](https://github.com/MathewRegier/happy-wheels-ghost-relay).
 
 To ship a new EXE:
 
@@ -54,6 +56,7 @@ To ship a new EXE:
 3. `python tools\publish_launcher.py`
 4. Commit `mod-store/launcher.json` on this repo
 5. `gh release create vX.Y.Z mod-store\zips\JHWML-Mod-Launcher-X.Y.Z.zip --title "JHWML X.Y.Z"`
+6. Push the copied `launcher.json` on the relay repo too, so existing **0.2.2** EXEs (which still look next to `catalog.json`) can update once. After that they check this repo.
 
 ## Layout
 
@@ -68,4 +71,6 @@ To ship a new EXE:
 
 ## Help
 
-[Join Discord](https://discord.gg/XcZePBgDBJ)
+Discord: **jimbob1111**
+
+Docs site: **Settings → Pages** is already set to **Deploy from a branch → `/docs`**. After a push, wait a minute for [https://mathewregier.github.io/jhwml/](https://mathewregier.github.io/jhwml/).
