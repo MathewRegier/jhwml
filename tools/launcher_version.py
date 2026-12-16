@@ -1,4 +1,4 @@
-VERSION = '0.2.8'
+VERSION = '0.2.9'
 NAME = 'JHWML - Mod Launcher'
 EXE_NAME = NAME + '.exe'
 LEGACY_EXE_NAME = 'Happy Wheels Mod Launcher.exe'

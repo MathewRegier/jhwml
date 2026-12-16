@@ -36,7 +36,7 @@ def launcher_payload(name: str, digest: str, file_url: str) -> dict:
         'version': VERSION,
         'file': file_url,
         'sha256': digest,
-        'notes': 'Supports Happy Wheels 1.99.4. If a step looks stuck, the bottom line says Frozen and Copy log has the details. After the launcher restarts, press Install.',
+        'notes': 'Fixes the mod library check that never started. Supports Happy Wheels 1.99.4. After the launcher restarts, open Choose mods again.',
     }
 
 

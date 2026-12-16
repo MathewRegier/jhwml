@@ -1,3 +1,4 @@
+import ast
 import pathlib
 import sys
 import tempfile
@@ -84,6 +85,20 @@ class ActivityTests(unittest.TestCase):
                 append_log(path, 'x' * 1000 + f' {index}')
             self.assertLess(path.stat().st_size, 200_000)
             self.assertIn('499', path.read_text(encoding='utf-8'))
+
+
+class LauncherAppStructureTests(unittest.TestCase):
+    def test_library_check_starts_from_refresh(self):
+        source = (ROOT / 'installer' / 'app.py').read_text(encoding='utf-8')
+        tree = ast.parse(source)
+        methods = {}
+        for node in tree.body:
+            if isinstance(node, ast.ClassDef) and node.name == 'Launcher':
+                for item in node.body:
+                    if isinstance(item, ast.FunctionDef):
+                        methods[item.name] = ast.dump(item)
+        self.assertIn('Thread', methods['refresh_library'])
+        self.assertNotIn('Thread', methods['_library_note'])
 
 
 if __name__ == '__main__':

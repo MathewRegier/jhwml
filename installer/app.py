@@ -576,11 +576,11 @@ class Launcher(tk.Tk):
                 write_log(traceback.format_exc())
                 self.after(0, lambda: self._library_ready([], str(error)))
 
+        threading.Thread(target=run, daemon=True).start()
+
     def _library_note(self, message: str) -> None:
         self.store_status.set(message)
         self._touch('library', message)
-
-        threading.Thread(target=run, daemon=True).start()
 
     def _library_ready(self, catalog: list[dict], error: str = '') -> None:
         if error:
