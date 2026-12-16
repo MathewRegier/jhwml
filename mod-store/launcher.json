@@ -1,8 +1,8 @@
 {
   "id": "jhwml-mod-launcher",
   "name": "JHWML - Mod Launcher",
-  "version": "0.2.10",
-  "file": "https://github.com/MathewRegier/jhwml/releases/download/v0.2.10/JHWML-Mod-Launcher-0.2.10.zip",
-  "sha256": "fd0b4705d03b01debb5612e0fa052791c9cc6ecfb57ec69dfad3c7d00a1c27f2",
+  "version": "0.3.0",
+  "file": "https://github.com/MathewRegier/jhwml/releases/download/v0.3.0/JHWML-Mod-Launcher-0.3.0.zip",
+  "sha256": "9f877b642ed67482ee77745e245c375957fd2fec75bda017614dc5c0b0772684",
   "notes": "The mod page fits in the window the launcher opens at, including Install. Supports Happy Wheels 1.99.4. After the launcher restarts, open Choose mods again."
 }
