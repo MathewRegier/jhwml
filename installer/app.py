@@ -168,11 +168,12 @@ class Launcher(tk.Tk):
             fg='#8b968e', bg=RAIL, font=('Georgia', 9), wraplength=200, justify='left',
         ).pack(side='bottom', anchor='w', pady=(0, 10))
 
-        stage = tk.Frame(root, bg=STEEL, padx=42, pady=34)
+        stage = tk.Frame(root, bg=STEEL, padx=36, pady=18)
         stage.grid(row=0, column=1, sticky='nsew')
         stage.grid_rowconfigure(0, weight=1)
         stage.grid_columnconfigure(0, weight=1)
         self._activity_bar(stage)
+        self.bind_all('<MouseWheel>', self._on_wheel)
 
         # All pages exist from the start; show() just grids the current one.
         self.pages['update'] = self._page_update(stage)
@@ -184,33 +185,33 @@ class Launcher(tk.Tk):
         self.show('welcome')
 
     def _activity_bar(self, stage: tk.Widget) -> None:
-        # Sits under every page. The mark spins and the seconds climb while a
-        # step is moving. If both stop, the window itself is stuck.
+        # One row under every page, so the log buttons stay inside the
+        # window the launcher opens at instead of pushing the page buttons off.
         bar = tk.Frame(stage, bg=STEEL)
-        bar.grid(row=1, column=0, sticky='ew', pady=(16, 0))
+        bar.grid(row=1, column=0, sticky='ew', pady=(10, 0))
+        buttons = tk.Frame(bar, bg=STEEL)
+        buttons.pack(side='right', anchor='e')
         self.activity_var = tk.StringVar(value='Ready.')
         self.activity_label = tk.Label(
             bar, textvariable=self.activity_var, fg=MINT, bg=STEEL,
-            font=('Georgia', 11), wraplength=620, justify='left', anchor='w',
+            font=('Georgia', 11), wraplength=430, justify='left', anchor='w',
         )
-        self.activity_label.pack(anchor='w', fill='x')
-        buttons = tk.Frame(bar, bg=STEEL)
-        buttons.pack(anchor='w', pady=(8, 0))
+        self.activity_label.pack(side='left', fill='x', expand=True, padx=(0, 12))
         self._copy_log = tk.Button(
             buttons, text='Copy log', command=self.copy_log, bg=STEEL, fg='#d7eee6',
             activebackground='#24312c', activeforeground=INK,
-            font=('Georgia', 10, 'bold'), relief='solid', bd=1, padx=10, pady=6, cursor='hand2',
+            font=('Georgia', 10, 'bold'), relief='solid', bd=1, padx=10, pady=4, cursor='hand2',
         )
         self._copy_log.pack(side='left')
         tk.Button(
             buttons, text='Open log', command=self.open_log, bg=STEEL, fg='#d7eee6',
             activebackground='#24312c', activeforeground=INK,
-            font=('Georgia', 10, 'bold'), relief='solid', bd=1, padx=10, pady=6, cursor='hand2',
+            font=('Georgia', 10, 'bold'), relief='solid', bd=1, padx=10, pady=4, cursor='hand2',
         ).pack(side='left', padx=(8, 0))
 
     def _heading(self, parent: tk.Widget, title: str, lede: str) -> None:
-        tk.Label(parent, text=title, fg=INK, bg=STEEL, font=('Georgia', 28, 'bold'), justify='left', wraplength=620).pack(anchor='w')
-        tk.Label(parent, text=lede, fg=MUTED, bg=STEEL, font=('Georgia', 12), justify='left', wraplength=620).pack(anchor='w', pady=(8, 22))
+        tk.Label(parent, text=title, fg=INK, bg=STEEL, font=('Georgia', 24, 'bold'), justify='left', wraplength=600).pack(anchor='w')
+        tk.Label(parent, text=lede, fg=MUTED, bg=STEEL, font=('Georgia', 12), justify='left', wraplength=600).pack(anchor='w', pady=(6, 12))
 
     def _discord_link(self, parent: tk.Widget, bg: str, **pack) -> None:
         # Tk has no real hyperlink widget. This is a label that opens the browser.
@@ -231,10 +232,63 @@ class Launcher(tk.Tk):
         card.pack(fill='x')
         return card
 
-    def _actions(self, parent: tk.Widget) -> tk.Frame:
-        bar = tk.Frame(parent, bg=STEEL)
-        bar.pack(side='bottom', fill='x', pady=(22, 0))
-        return bar
+    def _page(self, parent: tk.Widget, actions: bool = True) -> tuple[tk.Frame, tk.Frame, tk.Frame | None]:
+        # The button row keeps its real height. The body above it scrolls
+        # only when a page is taller than the window the launcher opens at.
+        page = tk.Frame(parent, bg=STEEL)
+        page.grid_rowconfigure(0, weight=1)
+        page.grid_columnconfigure(0, weight=1)
+        body = self._fit_body(page)
+        button_row = None
+        if actions:
+            button_row = tk.Frame(page, bg=STEEL)
+            button_row.grid(row=1, column=0, sticky='ew', pady=(12, 0))
+        return page, body, button_row
+
+    def _fit_body(self, page: tk.Frame) -> tk.Frame:
+        holder = tk.Frame(page, bg=STEEL)
+        holder.grid(row=0, column=0, sticky='nsew')
+        holder.grid_rowconfigure(0, weight=1)
+        holder.grid_columnconfigure(0, weight=1)
+        canvas = tk.Canvas(holder, bg=STEEL, highlightthickness=0, bd=0)
+        canvas.grid(row=0, column=0, sticky='nsew')
+        bar = tk.Scrollbar(holder, orient='vertical', command=canvas.yview, bg=RAIL, troughcolor=STEEL, activebackground=LINE)
+        canvas.configure(yscrollcommand=bar.set)
+        inner = tk.Frame(canvas, bg=STEEL)
+        window = canvas.create_window((0, 0), window=inner, anchor='nw')
+
+        def fit(_event=None) -> None:
+            canvas.configure(scrollregion=canvas.bbox('all') or (0, 0, 0, 0))
+            if inner.winfo_reqheight() > canvas.winfo_height() + 1:
+                bar.grid(row=0, column=1, sticky='ns')
+            elif bar.winfo_ismapped():
+                bar.grid_remove()
+
+        def widen(event) -> None:
+            canvas.itemconfigure(window, width=event.width)
+            fit()
+
+        inner.bind('<Configure>', fit)
+        canvas.bind('<Configure>', widen)
+        page._fit_canvas = canvas  # type: ignore[attr-defined]
+        page._fit_inner = inner  # type: ignore[attr-defined]
+        return inner
+
+    def _on_wheel(self, event) -> None:
+        page = self.pages.get(self.step)
+        canvas = getattr(page, '_fit_canvas', None)
+        inner = getattr(page, '_fit_inner', None)
+        if canvas is None or inner is None or not canvas.winfo_ismapped():
+            return
+        if inner.winfo_reqheight() <= canvas.winfo_height():
+            return
+        x, y = event.x_root, event.y_root
+        inside = (
+            canvas.winfo_rootx() <= x <= canvas.winfo_rootx() + canvas.winfo_width()
+            and canvas.winfo_rooty() <= y <= canvas.winfo_rooty() + canvas.winfo_height()
+        )
+        if inside:
+            canvas.yview_scroll(int(-event.delta / 120), 'units')
 
     def _button(self, parent: tk.Widget, text: str, command, primary: bool = False) -> tk.Button:
         if primary:
@@ -253,29 +307,29 @@ class Launcher(tk.Tk):
         return button
 
     def _page_welcome(self, parent: tk.Widget) -> tk.Frame:
-        page = tk.Frame(parent, bg=STEEL)
+        page, body, actions = self._page(parent)
         self._heading(
-            page,
+            body,
             'Install mods\ninto Happy Wheels.',
             'Close Happy Wheels first, then continue.',
         )
-        note = self._card(page)
+        note = self._card(body)
         tk.Label(
             note,
             text='Built for Happy Wheels 1.99.4 by Jimbob.\n\nKeep this launcher and open it for future mod or launcher updates.\n\nIf the game ever updates, open this launcher again. It will update itself, then you can press Install to re-patch Happy Wheels.',
             fg='#9aa79e', bg=CARD, font=('Georgia', 11), justify='left', wraplength=600,
         ).pack(anchor='w')
-        self._button(self._actions(page), 'Continue', lambda: self.show('locate'), primary=True)
+        self._button(actions, 'Continue', lambda: self.show('locate'), primary=True)
         return page
 
     def _page_locate(self, parent: tk.Widget) -> tk.Frame:
-        page = tk.Frame(parent, bg=STEEL)
+        page, body, actions = self._page(parent)
         self._heading(
-            page,
+            body,
             'Where is Happy Wheels?',
             'We look in the usual Steam folders first. If your library is on another drive, point us to the folder that contains Happy Wheels.exe.',
         )
-        card = self._card(page)
+        card = self._card(body)
         tk.Label(card, text='GAME FOLDER', fg=MINT, bg=CARD, font=('Georgia', 9, 'bold')).pack(anchor='w')
         row = tk.Frame(card, bg=CARD)
         row.pack(fill='x', pady=(8, 0))
@@ -288,27 +342,25 @@ class Launcher(tk.Tk):
             font=('Georgia', 11, 'bold'), relief='solid', bd=1, padx=12, pady=6, cursor='hand2',
         ).pack(side='left')
         tk.Label(card, textvariable=self.game_status, fg=MINT, bg=CARD, font=('Georgia', 11), wraplength=560, justify='left').pack(anchor='w', pady=(10, 0))
-        actions = self._actions(page)
         self._button(actions, 'Back', lambda: self.show('welcome'))
         self._button(actions, 'Continue', self.go_mods, primary=True)
         return page
 
     def _page_mods(self, parent: tk.Widget) -> tk.Frame:
-        page = tk.Frame(parent, bg=STEEL)
-        self._heading(page, 'Install a mod?', 'Choose what to install. Open this launcher again later for new or updated mods.')
-        tk.Label(page, textvariable=self.store_status, fg=MINT, bg=STEEL, font=('Georgia', 11), wraplength=620, justify='left').pack(anchor='w', pady=(0, 12))
-        self.mod_list = tk.Frame(page, bg=STEEL)
+        page, body, actions = self._page(parent)
+        self._heading(body, 'Install a mod?', 'Choose what to install. Open this launcher again later for new or updated mods.')
+        tk.Label(body, textvariable=self.store_status, fg=MINT, bg=STEEL, font=('Georgia', 11), wraplength=600, justify='left').pack(anchor='w', pady=(0, 10))
+        self.mod_list = tk.Frame(body, bg=STEEL)
         self.mod_list.pack(fill='both', expand=True)
-        actions = self._actions(page)
         self._button(actions, 'Back', lambda: self.show('locate'))
         self._button(actions, 'Check again', self.refresh_library)
         self._button(actions, 'Install', self.start_install, primary=True)
         return page
 
     def _page_install(self, parent: tk.Widget) -> tk.Frame:
-        page = tk.Frame(parent, bg=STEEL)
-        self._heading(page, 'Installing', 'The line at the bottom counts seconds while this runs. If it says Frozen, copy the log and send it to Jimbob.')
-        card = self._card(page)
+        page, body, _actions = self._page(parent, actions=False)
+        self._heading(body, 'Installing', 'The line at the bottom counts seconds while this runs. If it says Frozen, copy the log and send it to Jimbob.')
+        card = self._card(body)
         style = ttk.Style()
         style.theme_use('clam')  # default ttk looks like Windows 95; clam lets us color the bar
         style.configure('Mod.Horizontal.TProgressbar', troughcolor=PATH_BG, background=CORAL, bordercolor=LINE, lightcolor=CORAL, darkcolor=CORAL)
@@ -318,34 +370,32 @@ class Launcher(tk.Tk):
         return page
 
     def _page_update(self, parent: tk.Widget) -> tk.Frame:
-        page = tk.Frame(parent, bg=STEEL)
+        page, body, actions = self._page(parent)
         self._heading(
-            page,
+            body,
             'Update available.',
             'A newer launcher is ready. Install it now? The line at the bottom counts seconds while the download runs.',
         )
-        card = self._card(page)
+        card = self._card(body)
         style = ttk.Style()
         style.theme_use('clam')  # default ttk looks like Windows 95; clam lets us color the bar
         style.configure('Mod.Horizontal.TProgressbar', troughcolor=PATH_BG, background=CORAL, bordercolor=LINE, lightcolor=CORAL, darkcolor=CORAL)
         self.update_bar = ttk.Progressbar(card, style='Mod.Horizontal.TProgressbar', maximum=100, mode='determinate')
         self.update_bar.pack(fill='x')
         tk.Label(card, textvariable=self.update_status, fg=MINT, bg=CARD, font=('Georgia', 11), wraplength=560, justify='left').pack(anchor='w', pady=(10, 0))
-        actions = self._actions(page)
         self._update_yes = self._button(actions, 'Yes, install update', self._accept_self_update, primary=True)
         self._update_no = self._button(actions, 'No, not now', self._decline_self_update)
         return page
 
     def _page_done(self, parent: tk.Widget) -> tk.Frame:
-        page = tk.Frame(parent, bg=STEEL)
-        tk.Label(page, text='OK', fg=CORAL, bg=STEEL, font=('Georgia', 42, 'bold')).pack(anchor='w')
+        page, body, actions = self._page(parent)
+        tk.Label(body, text='OK', fg=CORAL, bg=STEEL, font=('Georgia', 36, 'bold')).pack(anchor='w')
         self._heading(
-            page,
+            body,
             'Ready to play.',
             'Keep this launcher and open it for future mod or launcher updates. If Happy Wheels updates, open the launcher again so it can update itself and re-patch the game.\n\nCreated by Jimbob · https://discord.gg/XcZePBgDBJ',
         )
-        tk.Label(page, textvariable=self.done_path, fg='#9aa79e', bg=STEEL, font=('Consolas', 10), wraplength=620, justify='left').pack(anchor='w')
-        actions = self._actions(page)
+        tk.Label(body, textvariable=self.done_path, fg='#9aa79e', bg=STEEL, font=('Consolas', 10), wraplength=600, justify='left').pack(anchor='w')
         self._button(actions, 'Play', self.play, primary=True)
         self._button(actions, 'Open folder', self.open_folder)
         return page
@@ -605,8 +655,8 @@ class Launcher(tk.Tk):
         for mod in catalog:
             chosen = tk.BooleanVar(value=True)
             self.mod_vars.append((mod, chosen))
-            card = tk.Frame(self.mod_list, bg=CARD, highlightbackground=LINE, highlightthickness=1, padx=14, pady=12)
-            card.pack(fill='x', pady=(0, 10))
+            card = tk.Frame(self.mod_list, bg=CARD, highlightbackground=LINE, highlightthickness=1, padx=14, pady=8)
+            card.pack(fill='x', pady=(0, 8))
             tk.Checkbutton(
                 card, variable=chosen, bg=CARD, activebackground=CARD, selectcolor=PATH_BG,
                 fg=CORAL, activeforeground=CORAL, highlightthickness=0,

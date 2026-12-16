@@ -36,7 +36,7 @@ def launcher_payload(name: str, digest: str, file_url: str) -> dict:
         'version': VERSION,
         'file': file_url,
         'sha256': digest,
-        'notes': 'Fixes the mod library check that never started. Supports Happy Wheels 1.99.4. After the launcher restarts, open Choose mods again.',
+        'notes': 'The mod page fits in the window the launcher opens at, including Install. Supports Happy Wheels 1.99.4. After the launcher restarts, open Choose mods again.',
     }
 
 
