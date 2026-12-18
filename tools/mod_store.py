@@ -205,12 +205,27 @@ def sync_mods(
                 item['badge'] = 'Offline'
         return result
 
+    # Optional data-only compatibility pack from the same release catalog.
+    pack = catalog.get('compatibility')
+    if pack and catalog_url == DEFAULT_CATALOG_URL:
+        try:
+            expected = pack['sha256']
+            target = cache_dir()/'compatibility.json'
+            if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest()!=expected:
+                blob = _read_url(catalog_base(catalog_url)+'compatibility.json')
+                if hashlib.sha256(blob).hexdigest()!=expected or not isinstance(json.loads(blob)['builds'],list):
+                    raise ValueError('Compatibility checksum mismatch')
+                temp=target.with_suffix('.tmp')
+                temp.write_bytes(blob)
+                temp.replace(target)
+        except (OSError,ValueError,KeyError,TypeError):
+            note('Using the last verified game profile.')
     for entry in catalog['mods']:
         current = local.get(entry['id'])
         have_version = current.get('version') if current else ''
         need_download = current is None or is_newer(entry['version'], have_version)
         installed_mod = game_mods.get(entry['id'])
-        status, badge = _status_against_game(entry, installed_mod)
+        status, badge = _status_against_game(entry if need_download else current, installed_mod)
         if need_download:
             label = ('Downloading ' if current else 'Getting new mod ') + entry['name'] + ' v' + entry['version']
             note(label + '…')
@@ -247,7 +262,7 @@ def sync_mods(
             current['badge'] = badge
             current['name'] = entry.get('name') or current.get('name')
             current['description'] = entry.get('description') or current.get('description')
-            current['version'] = entry['version']
+            # An older remote catalog must not relabel a newer bundled build.
             current['installed_version'] = installed_mod.get('version') if installed_mod else ''
     visible = _public_mods(local)
     return sorted(visible.values(), key=lambda item: (item.get('priority', 100), item['id']))

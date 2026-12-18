@@ -36,7 +36,7 @@ def launcher_payload(name: str, digest: str, file_url: str) -> dict:
         'version': VERSION,
         'file': file_url,
         'sha256': digest,
-        'notes': 'The mod page fits in the window the launcher opens at, including Install. Supports Happy Wheels 1.99.4. After the launcher restarts, open Choose mods again.',
+        'notes': 'Adds compatibility checks, rollback and mod management for Happy Wheels 1.99.4. After restarting, open Manage mods to install Multiplayer 0.8.0 and Custom Characters 0.5.6.',
     }
 
 
@@ -57,7 +57,7 @@ def patch_catalog(catalog_path: pathlib.Path, payload: dict) -> None:
 
 
 def main() -> None:
-    exe = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'dist' / EXE_NAME
+    exe = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / 'dist' / ('launcher-'+VERSION) / EXE_NAME
     if not exe.is_file():
         raise SystemExit('Built launcher EXE not found: ' + str(exe))
     name = f'JHWML-Mod-Launcher-{VERSION}.zip'

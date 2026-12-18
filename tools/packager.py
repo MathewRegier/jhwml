@@ -341,102 +341,87 @@ def install(source: pathlib.Path, dest: pathlib.Path | None = None, enabled_ids:
     if not looks_like_game(game):
         raise ValueError('That folder does not look like Happy Wheels.')
 
-    manifest_path = root / 'tools' / 'game-manifest.json'
-    if not manifest_path.exists():
-        manifest_path = root / 'game-manifest.json'
-    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-    note(4, 'Checking your Happy Wheels files…')
+    from build_compat import install_lock
+    with install_lock(game):
+        return _install_checked(game, root, enabled_ids, note)
 
-    exe_backup = game / 'Happy Wheels.exe.original'
-    resources = game / 'resources'
-    packed = resources / 'app.asar'
-    original = resources / 'app.original.asar'
-    def asar_is_patched(blob: bytes) -> bool:
-        try:
-            main = unpack_asar(blob).get('electron/out/main.js', b'').decode('utf-8', errors='ignore')
-        except Exception:
-            return False
-        return 'hw-mod-boot' in main or 'hw-mod-loader' in main
 
-    if packed.exists() or original.exists():
-        note(5, 'Reading the game archive. This file is large…')
-    packed_bytes = packed.read_bytes() if packed.exists() else b''
-    original_bytes = original.read_bytes() if original.exists() else b''
-    if packed_bytes and original_bytes and packed_bytes != original_bytes and not asar_is_patched(packed_bytes):
-        note(5, 'Steam updated Happy Wheels. Replacing the old backup and patching the new files…')
-        shutil.copy2(packed, original)
-        shutil.copy2(game / 'Happy Wheels.exe', exe_backup)
+def _install_checked(game, root, enabled_ids, note):
+    from build_compat import inspect_build, staged, commit, recover, EXE, ARCHIVE
+    note(3, 'Checking for interrupted installs…')
+    recover(game)
+    note(5, 'Checking the game build and its original files…')
+    build = inspect_build(game)
+    with (game/EXE).open('r+b'), (game/ARCHIVE).open('r+b'):
+        pass
+    with staged(game,build) as stage:
+        _prepare(stage, root, enabled_ids, note, build, game)
+        note(94, 'Checking the staged launcher and mods…')
+        files = unpack_asar((stage/ARCHIVE).read_bytes())
+        if b'hw-mod-loader' not in files['electron/out/main.js'] or 'electron/out/hw-mod-sdk.js' not in files:
+            raise ValueError('The staged game loader did not pass verification.')
+        info=json.loads((stage/'install.json').read_text())
+        if not info['mods'] and enabled_ids:
+            raise ValueError('No selected mods were staged.')
+        for mod in load_mods(stage/'mods'):
+            if not mod.get('enabled',True): continue
+            for script in mod['web']:
+                if not (mod['path']/'web'/script).is_file():
+                    raise ValueError('Missing mod script: '+script)
+        for name in (EXE,ARCHIVE):
+            if sha256_file(build['sources'][name])!=build['hashes'][name]:
+                raise ValueError('Steam changed the game during installation.')
+        note(97, 'Applying checked files…')
+        commit(game,stage)
+    note(100, 'Install finished.')
+    return game
 
-    note(6, 'Checking Happy Wheels.exe. This file is large…')
-    exe_is_stock = hashlib.sha256((game / 'Happy Wheels.exe').read_bytes()).hexdigest() == manifest.get('Happy Wheels.exe')
-    if not exe_backup.exists() and not exe_is_stock:
-        raise ValueError('This copy was already changed. In Steam, use Verify integrity of game files, then run the installer again.')
-    already = original.exists() and (exe_backup.exists() or exe_is_stock)
 
-    def read_game(name: str) -> bytes:
-        return game.joinpath(*pathlib.PurePosixPath(name).parts).read_bytes()
-
-    skip = {'Happy Wheels.exe', 'resources/app.asar'} if already else set()
-    pending = [name for name in manifest if name not in skip]
-    total = len(pending)
-    for index, name in enumerate(pending, start=1):
-        expected = manifest[name]
-        note(6 + int(10 * index / max(total, 1)), f'Checking Happy Wheels files… {index} of {total} ({name})')
-        try:
-            actual = hashlib.sha256(read_game(name)).hexdigest()
-        except (OSError, KeyError) as error:
-            raise ValueError('Missing original game file: ' + name) from error
-        if actual != expected:
-            raise ValueError('Unsupported Happy Wheels build: ' + name + '. This pack supports Happy Wheels ' + GAME_VERSION + '. If Steam just updated, open this launcher again so it can update itself, then press Install.')
-
-    probe = game / '.hw-mod-write-test'
-    try:
-        with (game / 'Happy Wheels.exe').open('r+b'):
-            pass
-        if packed.exists():
-            with packed.open('r+b'):
-                pass
-        probe.write_text('ok', encoding='utf-8')
-        probe.unlink(missing_ok=True)
-    except PermissionError as error:
-        if probe.exists():
-            probe.unlink(missing_ok=True)
-        raise ValueError('Close Happy Wheels, then run this installer as Administrator so it can write to the Steam folder.') from error
-
-    if not exe_backup.exists():
-        shutil.copy2(game / 'Happy Wheels.exe', exe_backup)
-    if packed.exists() and not original.exists():
-        shutil.copy2(packed, original)
-    if not original.exists():
-        raise ValueError('Could not find the game archive to patch.')
-
+def _prepare(game, root, enabled_ids, note, build, live):
+    resources = game/'resources'
+    packed = resources/'app.asar'
+    original = resources/'app.original.asar'
+    exe_backup = game/'Happy Wheels.exe.original'
+    shutil.copy2(game/'Happy Wheels.exe',exe_backup)
+    shutil.copy2(packed,original)
     note(18, 'Adding the mods folder…')
     (game / 'mods').mkdir(parents=True, exist_ok=True)
 
     from mod_store import cache_dir, is_newer
     bundled = root / 'mods'
     chosen: dict[str, dict] = {}
-    for folder in (cache_dir() / 'mods', bundled):
+    for folder in (bundled, cache_dir() / 'mods'):
         if not folder.is_dir():
             continue
         for mod in load_mods(folder):
             prev = chosen.get(mod['id'])
             if not prev or is_newer(mod.get('version'), prev.get('version')):
                 chosen[mod['id']] = mod
-    catalog_ids = set(chosen)
-    if enabled_ids is not None:
-        for mod_id in catalog_ids:
-            leftover = game / 'mods' / mod_id
-            if mod_id not in enabled_ids and mod_id not in {'jimbobs-builder', 'jimbobs-level-cloner'} and leftover.exists():
-                force_remove(leftover, leftover.name)
-    for mod in chosen.values():
-        if enabled_ids is None or mod['id'] in enabled_ids:
-            target = game / 'mods' / mod['id']
-            note(22, f'Replacing {mod["name"]} in the mods folder…' if target.exists() else f'Adding {mod["name"]}…')
-            replace_tree(mod['path'], target, mod.get('name') or mod['id'])
-    installed_mods = load_mods(game / 'mods')
-    if enabled_ids is not None:
-        installed_mods = [mod for mod in installed_mods if mod['id'] in enabled_ids or mod['id'] not in catalog_ids]
+    disabled = game/'mods'/'.disabled'
+    disabled.mkdir(exist_ok=True)
+    for mod_id,mod in chosen.items():
+        if not re.fullmatch(r'[a-z0-9][a-z0-9-]{0,47}',mod_id):
+            raise ValueError('Invalid mod ID')
+        target = game/'mods'/mod_id
+        parked = disabled/mod_id
+        if enabled_ids is not None and mod_id not in enabled_ids:
+            if target.exists() and mod_id not in {'jimbobs-builder','jimbobs-level-cloner'}:
+                target.rename(parked)
+            continue
+        if parked.exists() and not target.exists(): parked.rename(target)
+        previous = target/'mod.json'
+        if previous.exists():
+            version=json.loads(previous.read_text(encoding='utf8')).get('version')
+            if version and not is_newer(mod.get('version'),version):
+                continue
+        note(26,'Installing '+mod['name']+'…')
+        replace_tree(mod['path'],target,mod['name'])
+    installed_mods = load_mods(game/'mods')
+    if build['mods'] is not None:
+        for mod in installed_mods:
+            minimum = build['mods'].get(mod['id'])
+            if not minimum or is_newer(minimum,mod.get('version')):
+                raise ValueError('Update or disable '+mod['name']+' for Happy Wheels '+build['version'])
 
     note(46, 'Preparing the mod loader…')
     app = resources / 'app'
@@ -466,6 +451,9 @@ def install(source: pathlib.Path, dest: pathlib.Path | None = None, enabled_ids:
     shutil.copyfile(core_dir / 'asset-map.cjs', out / 'asset-map.cjs')
     shutil.copyfile(core_dir / 'boot-list.cjs', out / 'boot-list.cjs')
     shutil.copyfile(core_dir / 'hw-mod-sdk.js', out / 'hw-mod-sdk.js')
+    # Publish the detected version even on metadata-only updates.
+    (out/'hw-mod-sdk.js').write_text((out/'hw-mod-sdk.js').read_text(encoding='utf-8').replace(
+        "var GAME = '"+GAME_VERSION+"';", "var GAME = '"+build['version']+"';",1), encoding='utf-8')
     runtime = resources / 'mod-runtime'
     runtime.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(core_dir / 'asset-override.js', runtime / 'asset-override.js')
@@ -489,8 +477,6 @@ def install(source: pathlib.Path, dest: pathlib.Path | None = None, enabled_ids:
     preload = entry.with_name('preload.js')
     hook = (core_dir / 'mod-loader-preload.cjs').read_text(encoding='utf-8')
     transport_path = game / 'mods' / 'jimbobs-multiplayer' / 'electron' / 'transport-preload.cjs'
-    if not transport_path.is_file():
-        transport_path = root / 'mods' / 'jimbobs-multiplayer' / 'electron' / 'transport-preload.cjs'
     transport = transport_path.read_text(encoding='utf-8') if transport_path.is_file() else ''
     patch_game_preload(preload, hook, transport)
 
@@ -516,13 +502,11 @@ def install(source: pathlib.Path, dest: pathlib.Path | None = None, enabled_ids:
     if app.exists():
         shutil.rmtree(app)
     (game / 'install.json').write_text(json.dumps({
-        'gameVersion': GAME_VERSION,
+        'gameVersion': build['version'],
         'launcherVersion': VERSION,
-        'source': str(game),
+        'source': str(live),
         'inPlace': True,
         'dropInMods': True,
         'mods': [mod['id'] for mod in installed_mods],
     }, indent=2), encoding='utf-8')
     write_launcher(game)
-    note(100, 'Install finished.')
-    return game

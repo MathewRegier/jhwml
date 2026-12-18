@@ -39,7 +39,7 @@ from packager import find_happy_wheels, install, looks_like_game, project_root  
 from launcher_diag import Activity, append_log, diagnostic_report  # noqa: E402
 from launcher_update import apply_and_restart, check_for_update, download_update  # noqa: E402
 from launcher_version import NAME, VERSION  # noqa: E402
-from mod_store import DEFAULT_CATALOG_URL, sync_mods  # noqa: E402
+from mod_store import DEFAULT_CATALOG_URL, sync_mods, is_newer  # noqa: E402
 
 # Named so the layout code isn't a pile of hex. Steel/rail/coral is the look.
 INK = '#f3ead6'
@@ -316,7 +316,7 @@ class Launcher(tk.Tk):
         note = self._card(body)
         tk.Label(
             note,
-            text='Built for Happy Wheels 1.99.4 by Jimbob.\n\nKeep this launcher and open it for future mod or launcher updates.\n\nIf the game ever updates, open this launcher again. It will update itself, then you can press Install to re-patch Happy Wheels.',
+            text='Happy Wheels mod launcher by Jimbob.\n\nKeep this launcher and open it for future mod or launcher updates.\n\nAfter a Steam update, reopen this launcher to check compatibility. Press Install when the game build is verified.',
             fg='#9aa79e', bg=CARD, font=('Georgia', 11), justify='left', wraplength=600,
         ).pack(anchor='w')
         self._button(actions, 'Continue', lambda: self.show('locate'), primary=True)
@@ -348,7 +348,7 @@ class Launcher(tk.Tk):
 
     def _page_mods(self, parent: tk.Widget) -> tk.Frame:
         page, body, actions = self._page(parent)
-        self._heading(body, 'Install a mod?', 'Choose what to install. Open this launcher again later for new or updated mods.')
+        self._heading(body, 'Manage mods', 'Checked mods are enabled. Uncheck a mod to keep its files disabled.')
         tk.Label(body, textvariable=self.store_status, fg=MINT, bg=STEEL, font=('Georgia', 11), wraplength=600, justify='left').pack(anchor='w', pady=(0, 10))
         self.mod_list = tk.Frame(body, bg=STEEL)
         self.mod_list.pack(fill='both', expand=True)
@@ -607,6 +607,7 @@ class Launcher(tk.Tk):
         return pathlib.Path(path) / 'mods'
 
     def refresh_library(self) -> None:
+        self.build_status=''
         self.store_status.set('Checking the online mod library…')
         self._touch('library', 'Checking the online mod library…')
         installed = self._installed_mods_dir()
@@ -621,10 +622,24 @@ class Launcher(tk.Tk):
                     installed=installed,
                     progress=lambda message: self.after(0, lambda m=message: self._library_note(m)),
                 )
+                from build_compat import inspect_build, recovery_dir
+                game = installed.parent if installed else pathlib.Path(self.game_path.get())
+                try:
+                    if (recovery_dir(game)/'pending.json').exists():
+                        raise ValueError('Interrupted install. Press Install to recover.')
+                    check = inspect_build(game)
+                    for mod in catalog:
+                        minimum = (check['mods'] or {}).get(mod['id'])
+                        mod['incompatible'] = check['mods'] is not None and (not minimum or all(is_newer(minimum,mod.get(k)) for k in ('version','installed_version')))
+                        mod['compat'] = 'Not verified' if mod['incompatible'] else ('Requires v'+minimum if minimum else 'Verified build')
+                    self.build_status = 'Happy Wheels '+check['version']+(' · Loader installed' if check['patched'] else ' · Original game')
+                except Exception as error:
+                    self.build_status = str(error)
+                    for mod in catalog: mod['compat']='Unchecked'
                 self.after(0, lambda: self._library_ready(catalog))
             except Exception as error:
                 write_log(traceback.format_exc())
-                self.after(0, lambda: self._library_ready([], str(error)))
+                self.after(0, lambda reason=str(error): self._library_ready([], reason))
 
         threading.Thread(target=run, daemon=True).start()
 
@@ -641,7 +656,7 @@ class Launcher(tk.Tk):
             message = 'Mod library is up to date.'
         else:
             message = 'No mods were found online or in this launcher.'
-        self.store_status.set(message)
+        self.store_status.set(getattr(self,'build_status','')+'  '+message)
         self._finish(message, 'library')
         self._render_mods(catalog)
 
@@ -653,7 +668,8 @@ class Launcher(tk.Tk):
             tk.Label(self.mod_list, text='No mods were found.', fg='#9aa79e', bg=STEEL, font=('Georgia', 11)).pack(anchor='w')
             return
         for mod in catalog:
-            chosen = tk.BooleanVar(value=True)
+            parked = pathlib.Path(self.game_path.get())/'mods'/'.disabled'/mod['id']
+            chosen = tk.BooleanVar(value=not parked.exists() and not mod.get('incompatible'))
             self.mod_vars.append((mod, chosen))
             card = tk.Frame(self.mod_list, bg=CARD, highlightbackground=LINE, highlightthickness=1, padx=14, pady=8)
             card.pack(fill='x', pady=(0, 8))
@@ -664,7 +680,8 @@ class Launcher(tk.Tk):
             body = tk.Frame(card, bg=CARD)
             body.pack(side='left', fill='x', expand=True)
             title = mod['name'] + (f'  ·  v{mod["version"]}' if mod.get('version') else '')
-            tk.Label(body, text=title, fg=INK, bg=CARD, font=('Georgia', 16, 'bold')).pack(anchor='w')
+            title += '  ·  '+mod.get('compat','Unchecked')
+            tk.Label(body, text=title, fg=INK, bg=CARD, font=('Georgia', 14, 'bold')).pack(anchor='w')
             if mod.get('badge'):
                 tk.Label(body, text=mod['badge'], fg=CORAL if mod.get('status') in ('new', 'update') else MINT, bg=CARD, font=('Georgia', 10, 'bold')).pack(anchor='w')
             extra = (mod.get('description') or '') + (('  ·  ' + mod['author']) if mod.get('author') else '')
@@ -711,7 +728,7 @@ class Launcher(tk.Tk):
                 self.after(0, lambda: self._install_done(True, '', str(game)))
             except Exception as error:
                 write_log(traceback.format_exc())
-                self.after(0, lambda: self._install_done(False, str(error), source))
+                self.after(0, lambda reason=str(error): self._install_done(False, reason, source))
 
         threading.Thread(target=run, daemon=True).start()
 

@@ -1,6 +1,6 @@
 (function (root) {
   'use strict';
-  var VERSION = '1.1.0';
+  var VERSION = '1.1.1';
   var BRIDGE_REVISION = 4;
   var GAME = '1.99.4';
   var STATE_IDS = [64750, 35057, 29552];
@@ -38,6 +38,10 @@
     var adaptedInstances = new WeakSet();
 
     var api = {
+      levelCodec: function (req) {
+        var codec = (req || api.require)(72760).RK;
+        return codec && typeof codec.$$eMP === 'function' ? [codec,codec.$$eMP] : null;
+      },
       version: VERSION,
       bridgeRevision: BRIDGE_REVISION,
       game: GAME,
@@ -254,7 +258,7 @@
     function compatibleRequire(raw) {
       var state;
       try { state = raw(64750).G; } catch (e) {}
-      native1993 = !!(state && (state.$$cj === '1.99.3' || state.$$cj === '1.99.4') && '$$A' in state);
+      native1993 = !!(state && typeof state.$$cj === 'string' && '$$A' in state);
       if (!native1993) {
         function modern(id) {
           if (id === 99430 || id === 90010) {
@@ -264,7 +268,7 @@
         }
         Object.keys(raw).forEach(function (key) { modern[key] = raw[key]; });
         modern.native = raw;
-        modern.gameVersion = '1.99.4';
+        modern.gameVersion = (state && state.$$cj) || GAME;
         return modern;
       }
       var cached = Object.create(null);
@@ -286,7 +290,7 @@
       }
       Object.keys(raw).forEach(function (key) { compatible[key] = raw[key]; });
       compatible.native = raw;
-      compatible.gameVersion = (state && state.$$cj) || '1.99.4';
+      compatible.gameVersion = (state && state.$$cj) || GAME;
       return compatible;
     }
 
@@ -438,7 +442,11 @@
         defineMethod(bodyProto, 'GetInterpolatedPosition', function () { return this.GetPosition(); });
         defineMethod(bodyProto, 'GetInterpolatedWorldCenter', function () { return this.GetPosition(); });
         defineMethod(bodyProto, 'GetLinearVelocity', function () { return this.$$w || {x: 0, y: 0}; });
-        defineMethod(bodyProto, 'GetAngularVelocity', function () { return this.$$GX || 0; });
+        if (typeof sample.$$dz === 'function') defineMethod(bodyProto,'SetLinearVelocity',sample.$$dz);
+        if (typeof sample.$$Lp === 'function') defineMethod(bodyProto,'WakeUp',sample.$$Lp);
+        if (typeof sample.$$To === 'function') defineMethod(bodyProto,'IsStatic',sample.$$To);
+        if (typeof sample.$$rRx === 'function') defineMethod(bodyProto,'IsFrozen',sample.$$rRx);
+        defineMethod(bodyProto, 'GetAngularVelocity', function () { return typeof this.$$Xc==='function' ? this.$$Xc() : this.$$GX || 0; });
         defineMethod(bodyProto, 'GetAngle', function () {
           var column = this.$$nn && this.$$nn.R && this.$$nn.R.col1;
           return column ? Math.atan2(column.y, column.x) : 0;
@@ -472,9 +480,22 @@
       if (typeof proto.$$nFr === 'function') defineMethod(proto, 'openSessionMenu', function () { return this.$$nFr.apply(this, arguments); });
     }
 
+    function aliasNavigation1994(shell) {
+      var proto = shell && Object.getPrototypeOf(shell);
+      if (!proto || proto === Object.prototype || proto.__hw1994Nav || typeof proto.$$WnB !== 'function') return;
+      proto.__hw1994Nav = true;
+      // Happy Wheels 1.99.4 starts a published level with $$WnB, hides the title with $$iV,
+      // closes a session with $$QEx, and opens one with $$RVV.
+      defineMethod(proto, 'loadLevelByID', function (id) { return this.$$WnB(id); });
+      if (typeof proto.$$iV === 'function') defineMethod(proto, 'closeMainMenu', function () { return this.$$iV(); });
+      if (typeof proto.$$QEx === 'function') defineMethod(proto, 'closeSessionController', function () { return this.$$QEx(); });
+      if (typeof proto.$$RVV === 'function') defineMethod(proto, 'openSessionController', function (record, extra) { return this.$$RVV(record, extra == null ? null : extra); });
+    }
+
     function link1994(app, shell) {
       if (!api.state) api.state = { currentSession: null };
       api.state.rootApp = app;
+      aliasNavigation1994(shell);
       if (!('sessionController' in shell)) {
         Object.defineProperty(shell, 'sessionController', { configurable: true, get: function () {
           var controller = shell.$$co;
